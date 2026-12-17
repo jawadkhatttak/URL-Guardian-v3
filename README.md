@@ -5,7 +5,12 @@
 ![Node](https://img.shields.io/badge/node-%3E%3D22.5-339933)
 ![Tests](https://img.shields.io/badge/tests-40%20passing-3b82f6)
 
-A phishing and malicious-URL detection system built as a Final Year Project. It analyzes a URL through several independent intelligence layers, correlates the signals across them, and produces an explainable risk score. Every scan is persisted to a local SQLite database and browsable from the dashboard.
+A phishing and malicious-URL detection system that analyzes a URL through several independent intelligence layers, correlates the signals across them, and produces an explainable risk score. Every scan is persisted to a local SQLite database and browsable from the dashboard.
+
+> ### Not a clone, not a toy — it works on live threats
+> URL Guardian is **not a tutorial clone or a thin wrapper around a reputation API**. It is a working, real-time engine: paste a URL and it fetches the live page, inspects it, correlates the evidence and returns an explainable verdict in a single request.
+>
+> Its key strength is catching **brand-new phishing pages that no blacklist knows about yet**. Reputation services such as VirusTotal only know a URL *after* someone has reported or scanned it. The custom **HTML content inspection layer** (built from scratch for this project) reads the page itself, so it can flag a phishing site on the first minute of its life. See the [proof below](#proof-it-catches-what-virustotal-misses).
 
 ## Features
 
@@ -32,35 +37,58 @@ A phishing and malicious-URL detection system built as a Final Year Project. It 
 | --- | --- |
 | ![Analyzer safe result](docs/screenshots/analyzer-safe.png) | ![Analyzer phishing result](docs/screenshots/analyzer-phishing.png) |
 
-## Sample analysis reports
+## Proof: it catches what VirusTotal misses
 
-Two real, live phishing URLs analysed end-to-end (WHOIS + DNS + HTML + VirusTotal + lexical + correlation). Both are correctly flagged **CRITICAL (100)**.
+These are two **real, live phishing URLs** analysed end-to-end (WHOIS + DNS + HTML + VirusTotal + lexical + correlation). Both are flagged **CRITICAL (100 / 100)**.
 
-### 1. Google credential-phishing clone
+### Case study — a brand-new Facebook credential-harvesting page
+
+`https://sso-auth.com/…/facebook_secure_account?…`
+
+This page was so new that **VirusTotal had no record of it at all**. Reputation-based detection returned nothing, and a tool that relied on it alone would have reported this URL as harmless. URL Guardian's own layers caught it:
+
+| Layer | Result | Detected it? |
+| --- | --- | :---: |
+| **VirusTotal** | `0 / 0` engines, status `SCAN_QUEUED` — *"URL analysis records not found in database"* | ❌ nothing |
+| **HTML inspection** *(built in-house)* | **risk 100** — password field on an isolated form, brand mismatch `[FACEBOOK]` on an unrelated domain, JS redirect, 100% external assets | ✅ **detected** |
+| **Correlation engine** | `CORR_CREDENTIAL_HARVESTING`, `CORR_BRAND_IMPERSONATION` | ✅ **detected** |
+| WHOIS | Gandi SAS · registered 2025 (601 days) | — |
+| DNS | `212.104.128.0–3` | — |
+| **Final verdict** | **CRITICAL — 100 / 100** | ✅ |
+
+**Where the score came from.** VirusTotal contributed **zero** points. The verdict is driven entirely by the engine's own analysis:
+
+| Signal | Source | Points |
+| --- | --- | ---: |
+| `CORR_BRAND_IMPERSONATION` | correlation | 45.5 |
+| `HTML_BRAND_MISMATCH` | HTML inspection | 40 |
+| `HTML_PASSWORD_FIELD` | HTML inspection | 25 |
+| `HTML_JS_REDIRECT` | HTML inspection | 25 |
+| `CORR_CREDENTIAL_HARVESTING` | correlation | 22 |
+| `HTML_EXTERNAL_ASSETS` | HTML inspection | 20 |
+| `HTML_SINGLE_FORM` | HTML inspection | 15 |
+| `LONG_URL` | lexical | 4 |
+
+Scores are mitigated and capped at 100, so the points above sum to more than the final score.
+
+> **Why this matters:** a zero from VirusTotal means "not known yet", not "safe". Phishing pages are typically live for hours before any blacklist catches up, and that window is when victims are harmed. Inspecting the page content directly closes that gap.
+
+### Second case — Google credential-phishing clone
+
 `https://kotwalsaib4-wq.github.io/google/`
 
 | Layer | Result |
 | --- | --- |
 | Verdict | **CRITICAL — 100 / 100** |
-| WHOIS | MarkMonitor · registered 2013 (5008 days old) |
+| WHOIS | MarkMonitor · registered 2013 (5008 days old). Note this is the *GitHub Pages* host, so the age is not suspicious on its own |
 | DNS | `185.199.108–111.153` (GitHub Pages) |
 | VirusTotal | 11 / 91 engines flagged |
 | HTML | risk 100 — brand mismatch `[GOOGLE]`, keylogger hooks, JS redirect, 100% external assets |
 | Correlation | `CORR_BRAND_IMPERSONATION` |
 
-### 2. Facebook credential-harvesting clone
-`https://sso-auth.com/…/facebook_secure_account?…`
+This case shows the layers agreeing: here the page is already known to VirusTotal, and the HTML inspection reaches the same verdict independently.
 
-| Layer | Result |
-| --- | --- |
-| Verdict | **CRITICAL — 100 / 100** |
-| WHOIS | Gandi SAS · registered 2025 (601 days) |
-| DNS | `212.104.128.0–3` |
-| VirusTotal | not yet indexed (0/0, scan queued) |
-| HTML | risk 100 — password field, brand mismatch `[FACEBOOK]`, isolated form, JS redirect |
-| Correlation | `CORR_CREDENTIAL_HARVESTING`, `CORR_BRAND_IMPERSONATION` |
-
-> The full JSON for both scans is in [`docs/reports/`](docs/reports/).
+> The full JSON for both scans is in [`docs/reports/`](docs/reports/) (`facebook-clone.json`, `google-clone.json`), so every number above can be checked.
 
 ## Architecture
 
